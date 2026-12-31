@@ -1,0 +1,19 @@
+{
+  "name": "iceberg-apps-marco",
+  "private": true,
+  "type": "module",
+  "description": "Marco de apps de Iceberg OS online: Scramjet + libcurl.js hacia el relé Wisp (origen aparte, iceberg-apps)",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "postinstall": "node parches/aplicar.mjs",
+    "construir": "node construir.mjs",
+    "desplegar": "node construir.mjs && cd dist && vercel deploy --prod",
+    "desplegar:pruebas": "PRUEBAS=1 node construir.mjs && cd dist && vercel deploy"
+  },
+  "dependencies": {
+    "@mercuryworkshop/libcurl-transport": "2.0.6",
+    "@mercuryworkshop/scramjet": "2.1.0",
+    "@mercuryworkshop/scramjet-controller": "0.1.0",
+    "@mercuryworkshop/scramjet-utils": "0.1.0"
+  }
+}
