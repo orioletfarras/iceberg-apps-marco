@@ -53,6 +53,29 @@ acepta la respuesta de `window.parent` con un origen de `rele.json → escritori
 de navegar, abre y cierra un WebSocket de prueba: si el relé no contesta o rechaza la app o el token, avisa `error`
 (`rele`) y el escritorio abre la web en pestaña. Mensajes: cabecera de `src/marco.js`.
 
+## Navegador (`app=navegador`)
+
+`marco.html?app=navegador&url=<url>` es una pestaña del Navegador de Iceberg OS online: el relé no aplica una lista
+blanca sino el **filtro PenwinSafe del centro** de quien navega (token v2 con el centro, firmado por iceberg-online).
+Además de lo de las apps, el marco:
+
+- dice al escritorio la dirección real y el título de la página (`navegacion`) en cada carga y en los cambios de las
+  webs de una sola página, y las ventanas nuevas (`target=_blank`, `window.open`) como `nueva-pestana` (no se abren
+  ventanas sueltas fuera del escritorio);
+- obedece `ir`, `atras`, `adelante` y `recargar` del escritorio (historial real del iframe de Scramjet);
+- si una página (documento) no carga, pregunta al relé por qué (`/filtro/navegador/<token>/?d=<dominio>`) y enseña
+  dentro de la pestaña «Bloqueada por tu centro», «Esta web no existe», «No se ha podido comprobar» (el filtro no
+  contesta: se bloquea) o «No se ha podido abrir». Quien bloquea es el relé; el marco solo lo explica.
+
+- manda los enlaces a YouTube (que pide iniciar sesión a la IP del relé) al escritorio (`externa`), que los abre sin relé.
+
+Diagnóstico (todas las apps, `diag`): cada navegación (dominio, ruta sin query, URL, código HTTP, ms), «listo», errores
+JS de la página y del propio marco (mensaje y «dominio · fichero»), peticiones que fallan, desafíos anti-robots
+(Cloudflare/Turnstile/reCAPTCHA/hCaptcha detectados por el DOM) y cierres del WebSocket del relé con su código. Nunca
+contenido de la página. El escritorio decide qué guarda y qué envía (iceberg-online, `docs/diagnostico-proxy.md`).
+
+Mensajes: cabecera de `src/marco.js`.
+
 ## Publicarlo (propuesta; aún no hecho)
 
 1. Crear `orioletfarras/iceberg-apps-marco` **público** con el contenido de esta carpeta (sin `node_modules/` ni `dist/`):
