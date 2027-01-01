@@ -1,6 +1,7 @@
 // Marco de una app web (Iceberg OS online). AGPL-3.0-only (ver /fuente.html).
 //
-// marco.html?app=<id del catálogo>&url=<https://…>[&aislada=1]
+// marco.html?app=<id del catálogo>&url=<https://…>[&aislada=1]     una web de la Tienda (lista blanca de la app)
+// marco.html?app=navegador&url=<https://…>                         una pestaña del Navegador (filtro del centro)
 //
 // Registra el service worker de Scramjet, crea el controlador con el transporte libcurl.js (TLS dentro del navegador)
 // hacia el relé Wisp de esta app y navega a la dirección. Lo enmarca el escritorio (otro origen y otro «site»):
@@ -8,18 +9,32 @@
 //   marco → escritorio   {iceberg:"marco", tipo:"token?", app}              pide un token del relé (al empezar y antes de que caduque)
 //                        {iceberg:"marco", tipo:"listo", app}               la web ya ha cargado (la primera vez)
 //                        {iceberg:"marco", tipo:"error", app, motivo, detalle}   no se puede: el escritorio la abre en pestaña
+//     solo navegador:    {iceberg:"marco", tipo:"navegacion", app, url, titulo, bloqueo}   dirección real y título (cada cambio);
+//                                                                           bloqueo: null o «centro|filtro|no-existe|ip|red»
+//                        {iceberg:"marco", tipo:"nueva-pestana", app, url}  la web quiere abrir otra ventana (target=_blank, window.open)
+//                        {iceberg:"marco", tipo:"externa", app, url}        un enlace a YouTube: nunca por el relé (lo abre el escritorio)
+//                        {iceberg:"marco", tipo:"diag", app, evento}       diagnóstico (todas las apps): navegación (dominio, ruta sin query,
+//                                                                           url, código HTTP, ms), listo, errores JS / del marco / de peticiones,
+//                                                                           desafíos (Cloudflare, reCAPTCHA…) y cierres del WebSocket del relé.
+//                                                                           El escritorio decide qué guarda y qué envía (shared/diagnostico.ts)
 //   escritorio → marco   {iceberg:"escritorio", tipo:"token", token, exp}   token corto firmado por el escritorio (exp: s Unix)
 //                        {iceberg:"escritorio", tipo:"sin-token"}           esta persona o esta app no van por el proxy
+//     solo navegador:    {iceberg:"escritorio", tipo:"ir", url} · {tipo:"atras"} · {tipo:"adelante"} · {tipo:"recargar"}
 //
 // motivo: «parametros», «escritorio» (no hay escritorio que lo enmarque), «token», «rele» (el relé no contesta o
 // rechaza la app o el token), «aislamiento» (app que necesita crossOriginIsolated y este navegador no lo da), «sw», «otro».
 //
 // El token va en la ruta del WebSocket (/wisp/<app>/<token>/): libcurl.js abre siempre `${rele}/wisp/<app>/` y aquí se
 // le añade el token vigente al crear cada WebSocket, así una reconexión usa uno fresco sin cambiar de conexión.
+//
+// Navegador: el relé decide con el filtro del centro (PenwinSafe) y, si una página no carga, aquí se pregunta al relé
+// por qué (/filtro/navegador/<token>/?d=<dominio>) y se enseña dentro de la pestaña la página «Bloqueada por tu
+// centro» (o «no existe» / «el filtro no contesta»). El relé es quien bloquea: esto solo lo explica.
 const q = new URLSearchParams(location.search);
 const app = q.get("app") || "";
 const url = q.get("url") || "";
 const aislada = q.get("aislada") === "1";
+const navegador = app === "navegador";
 const texto = document.getElementById("texto");
 const aviso = document.getElementById("aviso");
 const marco = document.getElementById("f");
@@ -31,6 +46,7 @@ let origenEscritorio = null;   // el del primer token aceptado; a partir de ahí
 let token = "", caduca = 0;
 let esperandoToken = [];
 let renovar = 0;
+const RE_TOKEN = /^(v1\.\d+|v2\.(-|[a-z0-9][a-z0-9-]{0,62})\.[0-9a-f]{16}\.\d+)\.[\w-]+$/;
 
 function decir(m) {
   if (!enmarcado) return;
@@ -38,11 +54,31 @@ function decir(m) {
   window.parent.postMessage({ iceberg: "marco", app, ...m }, origenEscritorio || "*");
 }
 
+// ── Diagnóstico (nunca contenido de la página) ─────────────────────────────────────────────
+const T0 = performance.now();
+const ms = () => Math.round(performance.now() - T0);
+function diag(evento) { try { decir({ tipo: "diag", evento: { t: ms(), ...evento } }); } catch { /* nada */ } }
+const dominioDe = (u) => { try { return new URL(u, location.href).hostname; } catch { return undefined; } };
+/** «dominio · fichero» de la URL de un script, sin ruta ni query. */
+function ficheroDe(u) {
+  try { const x = new URL(String(u), location.href); return `${x.hostname} · ${x.pathname.split("/").pop() || "/"}`; } catch { return undefined; }
+}
+let diagErrores = 0;   // como mucho 50 errores por marco
+function diagError(evento, e) {
+  if (++diagErrores > 50) return;
+  diag({ evento, mensaje: String(e?.message ?? e?.reason?.message ?? e?.reason ?? e ?? "").slice(0, 300), fichero: e?.filename ? ficheroDe(e.filename) : undefined, linea: e?.lineno });
+}
+// Errores del propio marco (Scramjet, controlador, transporte, SW)
+addEventListener("error", (e) => diagError("error-marco", e));
+addEventListener("unhandledrejection", (e) => diagError("error-marco", e));
+navigator.serviceWorker?.addEventListener?.("messageerror", () => diag({ evento: "error-marco", mensaje: "service worker: messageerror" }));
+
 function fallo(motivo, detalle = "") {
+  diag({ evento: "error-marco", mensaje: `${motivo}: ${String(detalle).slice(0, 200)}` });
   window.__estado = `error: ${motivo} ${detalle}`;
   aviso.hidden = false;
   marco.hidden = true;
-  texto.textContent = "No se ha podido abrir aquí. Se abrirá en una pestaña.";
+  texto.textContent = navegador ? "No se ha podido abrir la página aquí." : "No se ha podido abrir aquí. Se abrirá en una pestaña.";
   decir({ tipo: "error", motivo, detalle: String(detalle).slice(0, 200) });
 }
 
@@ -57,12 +93,13 @@ function pedirToken() {
   });
 }
 
+let ordenes = null;   // navegador: lo que pide el escritorio (ir, atrás…), cuando ya hay marco
 function escuchar(escritorios) {
   addEventListener("message", (e) => {
     const m = e.data;
     if (e.source !== window.parent || !m || m.iceberg !== "escritorio") return;
     if (origenEscritorio ? e.origin !== origenEscritorio : !origenPermitido(e.origin, escritorios)) return;
-    if (m.tipo === "token" && typeof m.token === "string" && /^v1\.\d+\.[\w-]+$/.test(m.token) && Number.isFinite(m.exp)) {
+    if (m.tipo === "token" && typeof m.token === "string" && RE_TOKEN.test(m.token) && Number.isFinite(m.exp)) {
       origenEscritorio = e.origin;
       token = m.token; caduca = m.exp * 1000;
       clearTimeout(renovar);
@@ -71,6 +108,8 @@ function escuchar(escritorios) {
       const l = esperandoToken; esperandoToken = []; l.forEach((f) => f(true));
     } else if (m.tipo === "sin-token") {
       const l = esperandoToken; esperandoToken = []; l.forEach((f) => f(false));
+    } else if (navegador && origenEscritorio && ordenes) {
+      ordenes(m);
     }
   });
 }
@@ -82,7 +121,12 @@ function ponerTokenEnWebSocket(base) {
     construct(T, args) {
       const [u, ...resto] = args;
       const s = String(u);
-      return Reflect.construct(T, [s === base ? `${base}${token}/` : s, ...resto]);
+      const ws = Reflect.construct(T, [s === base ? `${base}${token}/` : s, ...resto]);
+      if (s === base) {   // diagnóstico: cierres del WebSocket del relé, con su código (1006 = se cortó)
+        const t = performance.now();
+        ws.addEventListener("close", (e) => diag({ evento: "ws-cierre", codigo: e.code, motivo: e.reason, ms: Math.round(performance.now() - t) }));
+      }
+      return ws;
     },
   });
 }
@@ -109,6 +153,185 @@ async function sw() {
     ]);
   }
   return navigator.serviceWorker.controller || reg.active;
+}
+
+// ── Navegador ─────────────────────────────────────────────────────────────────────────────
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const PAGINAS = {
+  centro: ["Bloqueada por tu centro", "Tu centro no permite abrir esta web. Si la necesitas para clase, pídesela a tu profesor o profesora."],
+  ip: ["Bloqueada por tu centro", "Esta dirección no se puede abrir desde el Navegador."],
+  filtro: ["No se ha podido comprobar", "El filtro de tu centro no contesta ahora mismo y, por seguridad, no se abre ninguna web. Vuelve a probar en un momento."],
+  "no-existe": ["Esta web no existe", "No se encuentra ninguna web con esta dirección. Revisa que esté bien escrita."],
+  red: ["No se ha podido abrir", "La web no contesta o ha cortado la conexión. Vuelve a probar en un momento."],
+};
+/** La página que se enseña DENTRO de la pestaña (la sirve el controlador en lugar de la web; sin scripts). */
+function paginaBloqueo(motivo, dominio) {
+  const [titulo, explica] = PAGINAS[motivo] || PAGINAS.red;
+  const icono = motivo === "centro" || motivo === "ip"
+    ? '<svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#e5484d" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>'
+    : '<svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#8b8d98" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.4v.1"/></svg>';
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(titulo)}</title>
+<style>html,body{margin:0;height:100%;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f7f9;color:#1c2024}
+main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;box-sizing:border-box;text-align:center}
+h1{font-size:22px;margin:6px 0 0}p{max-width:440px;margin:0;color:#60646c}.d{font:13px ui-monospace,monospace;color:#80838d;word-break:break-all}
+.m{margin-top:18px;font-size:12px;color:#8b8d98;letter-spacing:.02em}
+@media (prefers-color-scheme:dark){html,body{background:#18191b;color:#edeef0}p{color:#b0b4ba}}</style></head>
+<body><main data-iceberg-bloqueo="${esc(motivo)}">${icono}<h1>${esc(titulo)}</h1><p>${esc(explica)}</p><p class="d">${esc(dominio)}</p>
+<p class="m">Iceberg OS · filtro PenwinSafe de tu centro</p></main></body></html>`;
+}
+
+function rutaFiltro(rele) { return rele.replace(/^ws(s?):/, "http$1:") + "/filtro/navegador/"; }
+
+/** ¿Por qué no carga? Lo pregunta al relé (misma decisión y caché que al conectar). Sin respuesta: «filtro». */
+async function porQue(rele, dominio) {
+  try {
+    const r = await fetch(`${rutaFiltro(rele)}${token}/?d=${encodeURIComponent(dominio)}`, { cache: "no-store", credentials: "omit" });
+    if (!r.ok) return "filtro";
+    const d = await r.json();
+    return d.permitido ? "red" : (PAGINAS[d.motivo] ? d.motivo : "centro");
+  } catch { return "filtro"; }
+}
+
+/** Diagnóstico de la página (web reescrita): errores JS sin capturar y desafíos anti-robots por el DOM. */
+const DESAFIOS = [
+  ["turnstile", "iframe[src*='challenges.cloudflare.com'], .cf-turnstile, [data-sitekey][class*=turnstile]"],
+  ["cloudflare", "#challenge-form, #challenge-running, #cf-challenge-running, .cf-browser-verification, #challenge-stage"],
+  ["recaptcha", "iframe[src*='recaptcha'], .g-recaptcha, #recaptcha"],
+  ["hcaptcha", "iframe[src*='hcaptcha'], .h-captcha"],
+];
+function vigilarPagina(w, d) {
+  try {
+    w.addEventListener("error", (e) => diagError("error-js", e));
+    w.addEventListener("unhandledrejection", (e) => diagError("error-js", e));
+  } catch { /* nada */ }
+  const visto = new Set();
+  const mirar = () => {
+    for (const [tipo, sel] of DESAFIOS) {
+      try {
+        if (!visto.has(tipo) && d.querySelector(sel)) { visto.add(tipo); diag({ evento: "desafio", desafio: tipo, dominio: dominioDe(realDe(w.location.href)) }); }
+      } catch { /* nada */ }
+    }
+  };
+  mirar();
+  let n = 0;
+  const iv = setInterval(() => { if (++n > 20 || w.closed) clearInterval(iv); else mirar(); }, 1500);
+}
+let realDe = (u) => u;   // la pone quien tenga el frame: de /~/sj/… a la dirección real
+
+function iniciarNavegador(frame, rele) {
+  const prefijo = new URL(frame.prefix, location.href).pathname;
+  const bloqueos = new Map();   // url real → motivo (las páginas de bloqueo que ha servido el controlador)
+  /** Dirección real de una del marco (/~/sj/<controlador>/<frame>/<url codificada>); null si no es de esta pestaña. */
+  const real = (u) => {
+    try {
+      const x = new URL(u, location.href);
+      if (x.origin !== location.origin || !x.pathname.startsWith(prefijo)) return null;
+      // La dirección real va entera (codificada) en la ruta; la query de aquí es de Scramjet ($rfp, $io…)
+      return decodeURIComponent(x.pathname.slice(prefijo.length));
+    } catch { return null; }
+  };
+  realDe = (u) => real(u) || u;
+
+  // Una página (documento) que no carga: la de bloqueo, con el motivo que dé el relé
+  const plugin = new $scramjet.Plugin("iceberg-navegador");
+  plugin.tap(frame.hooks.error.request, async (ctx, props) => {
+    const req = ctx?.rawrequest;
+    if (!req || !["document", "iframe"].includes(req.destination)) return;
+    const u = real(req.rawUrl);
+    let dominio = "";
+    try { dominio = new URL(u).hostname; } catch { return; }
+    const motivo = await porQue(rele, dominio);
+    bloqueos.set(u, motivo);
+    diag({ evento: "error-peticion", dominio, destino: req.destination, mensaje: String(ctx?.error?.message ?? ctx?.error ?? "").slice(0, 200), motivo });
+    props.suppressError = true;
+    props.setResponse = {
+      body: paginaBloqueo(motivo, dominio), status: 200, statusText: "OK",
+      headers: [["content-type", "text/html; charset=utf-8"], ["cache-control", "no-store"]],
+    };
+  });
+
+  // La dirección real y el título, al escritorio (en cada carga y en los cambios de las webs de una sola página)
+  let ultimo = "";
+  function informar() {
+    let u = null, titulo = "";
+    try {
+      u = real(marco.contentWindow.location.href);
+      titulo = marco.contentDocument?.title || "";
+    } catch { /* aún no */ }
+    if (!u) return;
+    const b = bloqueos.get(u) ?? null;
+    const clave = `${u}\n${titulo}\n${b}`;
+    if (clave === ultimo) return;
+    const nuevaUrl = !ultimo.startsWith(`${u}\n`);
+    ultimo = clave;
+    decir({ tipo: "navegacion", url: u, titulo: titulo.slice(0, 200), bloqueo: b });
+    if (nuevaUrl) diagNavegacion(u, b);
+  }
+  setInterval(() => { enganchar(); informar(); }, 700);   // también antes de «load» (páginas lentas)
+
+  let desdeOrden = performance.now();
+  function diagNavegacion(u, b) {
+    let estado;
+    try { estado = marco.contentWindow.performance.getEntriesByType("navigation")[0]?.responseStatus || undefined; } catch { /* nada */ }
+    let ruta;
+    try { ruta = new URL(u).pathname; } catch { /* nada */ }
+    diag({ evento: b ? "bloqueo" : "navegacion", dominio: dominioDe(u), ruta, url: u, estado, destino: b || undefined, ms: Math.round(performance.now() - desdeOrden) });
+  }
+
+  // target=_blank y window.open: otra pestaña del Navegador (no una ventana suelta fuera del escritorio)
+  const NUNCA = ["youtube.com", "youtu.be", "youtube-nocookie.com"];   // = NUNCA_POR_RELE de iceberg-online (shared/youtube.ts)
+  const nuncaPorRele = (u) => { try { const h = new URL(u).hostname.toLowerCase(); return NUNCA.some((d) => h === d || h.endsWith(`.${d}`)); } catch { return false; } };
+  function absoluta(destino) {
+    try {
+      const base = real(marco.contentWindow.location.href) || url;
+      const abs = real(destino) || new URL(destino, base).href;
+      return /^https?:\/\//.test(abs) ? abs : null;
+    } catch { return null; }
+  }
+  function nuevaPestana(destino) {
+    try {
+      const base = real(marco.contentWindow.location.href) || url;
+      const abs = real(destino) || new URL(destino, base).href;
+      if (/^https?:\/\//.test(abs)) decir({ tipo: "nueva-pestana", url: abs });
+    } catch { /* nada */ }
+  }
+  function enganchar() {
+    let w, d;
+    try { w = marco.contentWindow; d = marco.contentDocument; } catch { return; }
+    if (!w || !d || w.__iceberg) return;
+    w.__iceberg = true;
+    vigilarPagina(w, d);
+    d.addEventListener("click", (e) => {
+      const a = e.target?.closest?.("a[href]");
+      if (!a) return;
+      const destino = a.getAttribute("href");
+      // YouTube nunca va por el relé (pide iniciar sesión a la IP del relé): el escritorio lo abre a su manera
+      const abs = absoluta(destino);
+      if (abs && nuncaPorRele(abs)) { e.preventDefault(); e.stopImmediatePropagation(); decir({ tipo: "externa", url: abs }); return; }
+      const fuera = (a.getAttribute("target") || "").toLowerCase() === "_blank" || e.ctrlKey || e.metaKey || e.shiftKey;
+      if (!destino || !fuera || /^(javascript|mailto|tel):/i.test(destino)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      nuevaPestana(destino);
+    }, true);
+    d.addEventListener("auxclick", (e) => {
+      const a = e.button === 1 && e.target?.closest?.("a[href]");
+      if (!a) return;
+      e.preventDefault();
+      nuevaPestana(a.getAttribute("href"));
+    }, true);
+    try {
+      w.open = (destino) => { if (destino) nuevaPestana(String(destino)); return null; };
+    } catch { /* nada */ }
+  }
+  marco.addEventListener("load", () => { enganchar(); informar(); });
+
+  ordenes = (m) => {
+    desdeOrden = performance.now();
+    if (m.tipo === "ir" && typeof m.url === "string" && /^https?:\/\/[^/]/.test(m.url)) frame.go(m.url);
+    else if (m.tipo === "atras") frame.back();
+    else if (m.tipo === "adelante") frame.forward();
+    else if (m.tipo === "recargar") frame.reload();
+  };
 }
 
 (async () => {
@@ -141,11 +364,29 @@ async function sw() {
     window.__estado = "controlador";
     const frame = controller.createFrame(marco);
     window.__frame = frame;
+    if (navegador) iniciarNavegador(frame, cfg.rele);
+    if (!navegador) {
+      // Apps: la página se vigila igual (errores, desafíos) y cada carga cuenta su dominio y código
+      const prefijoApp = new URL(frame.prefix, location.href).pathname;
+      realDe = (u) => { try { const x = new URL(u, location.href); return x.pathname.startsWith(prefijoApp) ? decodeURIComponent(x.pathname.slice(prefijoApp.length)) : u; } catch { return u; } };
+      marco.addEventListener("load", () => {
+        try {
+          const w = marco.contentWindow, d = marco.contentDocument;
+          if (!w || !d || w.__iceberg) return;
+          w.__iceberg = true;
+          vigilarPagina(w, d);
+          const u = realDe(w.location.href);
+          let ruta; try { ruta = new URL(u).pathname; } catch { /* nada */ }
+          diag({ evento: "navegacion", dominio: dominioDe(u), ruta, url: u, estado: w.performance.getEntriesByType("navigation")[0]?.responseStatus || undefined });
+        } catch { /* nada */ }
+      });
+    }
     marco.addEventListener("load", () => {
       if (window.__estado === "listo") return;
       window.__estado = "listo";
       aviso.hidden = true;
       decir({ tipo: "listo" });
+      diag({ evento: "listo", dominio: dominioDe(url), ms: ms() });
     });
     marco.hidden = false;
     frame.go(url);
