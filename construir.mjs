@@ -3,7 +3,7 @@
 //   PRUEBAS=1 node construir.mjs      → además http://localhost:3000 (la maqueta de iceberg-online en local)
 //   RELE=wss://…                      → otro relé (por defecto el de Hetzner)
 // Los ficheros de terceros salen de node_modules YA PARCHEADOS (postinstall: parches/aplicar.mjs).
-import { cp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const aqui = import.meta.dirname;
@@ -74,6 +74,14 @@ for (const [destino, origen] of Object.entries(terceros)) {
   await mkdir(join(dist, destino, ".."), { recursive: true });
   await cp(nm(origen), join(dist, destino));
 }
+// Filtrado cosmético (cosmetico/): /inyectar.js = controller.inject.js + cosmetico/pagina.js con sus reglas (lo que
+// Scramjet inyecta en cada documento, config.injectPath) y /cosmetico.js, el lado del marco
+const reglas = JSON.parse(await readFile(join(aqui, "cosmetico/reglas.json"), "utf8"));
+for (const k of ["generado", "fuentes"]) delete reglas[k];
+const pagina = (await readFile(join(aqui, "cosmetico/pagina.js"), "utf8")).replace('/*REGLAS*/"{}"', () => JSON.stringify(JSON.stringify(reglas)));
+await writeFile(join(dist, "inyectar.js"), `${await readFile(nm(terceros["controller/controller.inject.js"]), "utf8")}\n;${pagina}`);
+await cp(join(aqui, "cosmetico/marco.js"), join(dist, "cosmetico.js"));
+await cp(join(aqui, "AVISOS.md"), join(dist, "AVISOS.txt"));
 await cp(join(aqui, "LICENSE"), join(dist, "LICENSE.txt"));
 await writeFile(join(dist, "rele.json"), JSON.stringify({ rele: RELE, escritorios }, null, 2) + "\n");
 await writeFile(join(dist, "vercel.json"), JSON.stringify(vercel, null, 2) + "\n");

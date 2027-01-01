@@ -296,7 +296,7 @@ function iniciarNavegador(frame, rele) {
   const plugin = new $scramjet.Plugin("iceberg-navegador");
   plugin.tap(frame.hooks.error.request, async (ctx, props) => {
     const req = ctx?.rawrequest;
-    if (!req || !["document", "iframe"].includes(req.destination)) return;
+    if (!req || !["document", "iframe"].includes(req.destination) || props.setResponse) return;   // ya lo ha resuelto cosmetico/
     const u = real(req.rawUrl);
     let dominio = "";
     try { dominio = new URL(u).hostname; } catch { return; }
@@ -413,7 +413,7 @@ function iniciarNavegador(frame, rele) {
   try {
     const transport = new LibcurlTransport.LibcurlClient({ wisp: base });
     const { Controller, config } = $scramjetController;
-    config.injectPath = "/controller/controller.inject.js";
+    config.injectPath = "/inyectar.js";   // controller.inject.js + filtrado cosmético (cosmetico/)
     config.wasmPath = "/scram/scramjet.wasm";
     config.scramjetPath = "/scram/scramjet.js";
     window.__estado = "sw";
@@ -424,6 +424,7 @@ function iniciarNavegador(frame, rele) {
     window.__estado = "controlador";
     const frame = controller.createFrame(marco);
     window.__frame = frame;
+    window.icebergCosmetico?.enganchar(frame, marco);   // antes que el plugin del Navegador
     if (navegador) iniciarNavegador(frame, cfg.rele);
     if (!navegador) {
       // Apps: la página se vigila igual (errores, desafíos) y cada carga cuenta su dominio y código

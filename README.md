@@ -15,6 +15,7 @@ src/marco.html, src/marco.js   el marco (protocolo con el escritorio: cabecera d
 src/sw.js                      service worker: Scramjet + cabeceras de aislamiento en lo que sirve
 src/fuente.html, index.html    «Acerca de» y código fuente (AGPL §13; ?idioma=&tema=) y portada
 parches/                       parches a Scramjet y al controlador (parches/README.md), aplicados en postinstall
+cosmetico/                     filtrado cosmético: oculta los huecos de la publicidad bloqueada (cosmetico/README.md)
 construir.mjs                  → dist/ (estáticos + rele.json + vercel.json con las cabeceras)
 ```
 
