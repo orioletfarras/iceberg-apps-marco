@@ -35,7 +35,6 @@ const app = q.get("app") || "";
 const url = q.get("url") || "";
 const aislada = q.get("aislada") === "1";
 const navegador = app === "navegador";
-const texto = document.getElementById("texto");
 const aviso = document.getElementById("aviso");
 const marco = document.getElementById("f");
 const esWebKit = /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
@@ -73,12 +72,73 @@ addEventListener("error", (e) => diagError("error-marco", e));
 addEventListener("unhandledrejection", (e) => diagError("error-marco", e));
 navigator.serviceWorker?.addEventListener?.("messageerror", () => diag({ evento: "error-marco", mensaje: "service worker: messageerror" }));
 
+// ── Aspecto de la carga y del error (solo lo que se ve) ─────────────────────────────────────────
+// El escritorio pasa en la dirección su tema, su idioma y el nombre y el icono de la app (iceberg-online, shared/proxy.ts,
+// conAspecto): ?tema=claro|oscuro&idioma=es|ca|en&nombre=<app>&icono=<https://…>. El tema se aplica antes de pintar
+// (script del <head> de marco.html). Nada técnico en pantalla; el código fuente (AGPL §13), en el enlace discreto de la
+// página de error, en /fuente.html («Acerca de») y en el menú de la ventana del escritorio (README, «Código fuente»).
+const TEXTOS = {
+  es: { cargando: "Tarda un poco más de lo habitual…", falloApp: "No se ha podido abrir {app} aquí", falloAppTexto: "Se abrirá en una pestaña del navegador.",
+    falloPagina: "No se ha podido abrir la página", falloPaginaTexto: "Vuelve a probar en un momento.",
+    sinEscritorio: "Esta página se abre desde Iceberg OS online", sinEscritorioTexto: "Abre la app desde tu escritorio.",
+    acerca: "Acerca de", fuente: "Código fuente (AGPL)" },
+  ca: { cargando: "Triga una mica més del que és habitual…", falloApp: "No s’ha pogut obrir {app} aquí", falloAppTexto: "S’obrirà en una pestanya del navegador.",
+    falloPagina: "No s’ha pogut obrir la pàgina", falloPaginaTexto: "Torna-ho a provar d’aquí a un moment.",
+    sinEscritorio: "Aquesta pàgina s’obre des d’Iceberg OS online", sinEscritorioTexto: "Obre l’app des del teu escriptori.",
+    acerca: "Quant a", fuente: "Codi font (AGPL)" },
+  en: { cargando: "Taking a little longer than usual…", falloApp: "{app} couldn’t be opened here", falloAppTexto: "It will open in a browser tab.",
+    falloPagina: "This page couldn’t be opened", falloPaginaTexto: "Try again in a moment.",
+    sinEscritorio: "This page opens from Iceberg OS online", sinEscritorioTexto: "Open the app from your desktop.",
+    acerca: "About", fuente: "Source code (AGPL)" },
+};
+const idioma = [q.get("idioma"), ...(navigator.languages || [])].map((l) => String(l || "").slice(0, 2).toLowerCase()).find((l) => l in TEXTOS) || "es";
+const tx = (clave, v = {}) => TEXTOS[idioma][clave].replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
+const dominioUrl = (() => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } })();
+const nombreApp = (q.get("nombre") || "").trim().slice(0, 80) || dominioUrl;
+const LENTO_MS = 4000;   // a partir de aquí, un texto discreto debajo (el nombre ya está arriba)
+let lento = 0;
+document.documentElement.lang = idioma;
+const porId = (id) => document.getElementById(id);
+function cargando() {
+  if (nombreApp) document.title = nombreApp;
+  porId("nombre").textContent = nombreApp;
+  const icono = q.get("icono") || "";
+  if (!navegador && /^https:\/\/[^/]|^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(icono)) {
+    const img = porId("icono");
+    // Si no llega (otro origen sin CORP en Safari, o no existe), se queda solo la estrella
+    img.onload = () => { img.hidden = false; aviso.classList.remove("sin-icono"); };
+    img.onerror = () => { img.hidden = true; aviso.classList.add("sin-icono"); };
+    img.src = icono;
+  }
+  clearTimeout(lento);
+  lento = setTimeout(() => { porId("texto").textContent = tx("cargando", { app: nombreApp }); porId("texto").classList.add("visto"); }, LENTO_MS);
+}
+/** La web ya se ve: la carga se funde encima (sin saltos) y se quita. */
+function quitarAviso() {
+  clearTimeout(lento);
+  aviso.classList.add("fuera");
+  setTimeout(() => { if (aviso.classList.contains("fuera")) aviso.hidden = true; }, 260);
+}
+function pintarFallo(motivo) {
+  clearTimeout(lento);
+  aviso.hidden = false;
+  aviso.classList.remove("fuera");
+  aviso.classList.add("error");
+  const [titulo, explica] = motivo === "escritorio" ? ["sinEscritorio", "sinEscritorioTexto"]
+    : navegador || !nombreApp ? ["falloPagina", "falloPaginaTexto"] : ["falloApp", "falloAppTexto"];
+  porId("fallo-titulo").textContent = tx(titulo, { app: nombreApp });
+  porId("fallo-texto").textContent = tx(explica);
+  const pagina = `/fuente.html?${new URLSearchParams({ idioma, tema: document.documentElement.className === "claro" ? "claro" : "oscuro" })}`;
+  porId("acerca").textContent = tx("acerca"); porId("acerca").href = pagina;
+  porId("fuente").textContent = tx("fuente"); porId("fuente").href = `${pagina}#codigo`;
+  porId("legal").hidden = false;
+}
+
 function fallo(motivo, detalle = "") {
   diag({ evento: "error-marco", mensaje: `${motivo}: ${String(detalle).slice(0, 200)}` });
   window.__estado = `error: ${motivo} ${detalle}`;
-  aviso.hidden = false;
   marco.hidden = true;
-  texto.textContent = navegador ? "No se ha podido abrir la página aquí." : "No se ha podido abrir aquí. Se abrirá en una pestaña.";
+  pintarFallo(motivo);
   decir({ tipo: "error", motivo, detalle: String(detalle).slice(0, 200) });
 }
 
@@ -337,7 +397,7 @@ function iniciarNavegador(frame, rele) {
 (async () => {
   if (!/^[a-z0-9-]{1,40}$/.test(app) || !/^https:\/\/[^/]/.test(url)) return fallo("parametros");
   if (!enmarcado) return fallo("escritorio");
-  texto.textContent = "Abriendo…";
+  cargando();
   let cfg;
   try { cfg = await (await fetch("/rele.json", { cache: "no-store" })).json(); } catch (e) { return fallo("otro", e?.message); }
   escuchar(cfg.escritorios || []);
@@ -384,7 +444,7 @@ function iniciarNavegador(frame, rele) {
     marco.addEventListener("load", () => {
       if (window.__estado === "listo") return;
       window.__estado = "listo";
-      aviso.hidden = true;
+      quitarAviso();
       decir({ tipo: "listo" });
       diag({ evento: "listo", dominio: dominioDe(url), ms: ms() });
     });
