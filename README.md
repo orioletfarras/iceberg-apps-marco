@@ -12,10 +12,11 @@ con libcurl.js (TLS dentro del navegador) por el relé Wisp `wss://…/wisp/<app
 
 ```
 src/marco.html, src/marco.js   el marco (protocolo con el escritorio: cabecera de marco.js)
+src/cache.js                   caché persistente (IndexedDB) de lo que llega por el relé y de los scripts ya reescritos
 src/sw.js                      service worker: Scramjet + cabeceras de aislamiento en lo que sirve
 src/fuente.html, index.html    «Acerca de» y código fuente (AGPL §13; ?idioma=&tema=) y portada
-parches/                       parches a Scramjet y al controlador (parches/README.md), aplicados en postinstall
-construir.mjs                  → dist/ (estáticos + rele.json + vercel.json con las cabeceras)
+parches/                       parches a Scramjet, al controlador y a libcurl-transport (parches/README.md), en postinstall
+construir.mjs                  → dist/ (estáticos + rele.json, también dentro de marco.html, + vercel.json con las cabeceras)
 ```
 
 ## Construir y desplegar
@@ -51,8 +52,16 @@ El relé exige un token corto firmado por iceberg-online (`v1.<exp>.<HMAC-SHA256
 `relay/token.go`). El marco nunca lo recibe en la dirección: lo pide al escritorio por `postMessage` (`token?`) y solo
 acepta la respuesta de `window.parent` con un origen de `rele.json → escritorios`. libcurl.js abre siempre
 `${rele}/wisp/<app>/` y `marco.js` añade el token vigente al crear cada WebSocket (una reconexión usa uno fresco). Antes
-de navegar, abre y cierra un WebSocket de prueba: si el relé no contesta o rechaza la app o el token, avisa `error`
-(`rele`) y el escritorio abre la web en pestaña. Mensajes: cabecera de `src/marco.js`.
+de navegar abre ya el WebSocket de libcurl.js (el mismo que usarán todas las peticiones; parche `libcurl-transport-wisp`)
+mientras termina el service worker: si el relé no contesta o rechaza la app o el token, avisa `error` (`rele`) y el
+escritorio abre la web en pestaña. Mensajes: cabecera de `src/marco.js`.
+
+## Rendimiento
+
+Lo medido y lo que se ha hecho para que cargue antes (caché de `src/cache.js`, la conexión al relé abierta mientras
+arranca el service worker, la configuración dentro de `marco.html`, 304 en libcurl.js): `docs/rendimiento.md` del
+repositorio del relé (`orioletfarras/iceberg-relay`). En corto: la segunda vez que se abre una web casi todo sale de
+IndexedDB (Earth en Chrome: de ~28 s a ~3,5 s hasta ver el globo; la 1.ª vez, de ~33 s a ~11 s) y lo que Earth pedía dos veces a la vez ya solo se descarga una.
 
 ## Navegador (`app=navegador`)
 
