@@ -191,6 +191,32 @@ function ponerTokenEnWebSocket(base) {
   });
 }
 
+/**
+ * Abre YA la conexión Wisp de libcurl.js (parche libcurl-transport-wisp: `LibcurlClient.libcurl`), la misma que usará
+ * para todas las peticiones, y espera a que el relé la acepte (Wisp manda CONTINUE al entrar). Sin el parche, un
+ * WebSocket aparte solo para comprobarlo (sondearRele), como antes.
+ */
+function abrirRele(base) {
+  const wisp = LibcurlTransport?.LibcurlClient?.libcurl?.wisp;
+  if (!wisp?.WispConnection || !wisp.wisp_connections) return sondearRele(base);
+  return new Promise((resolver, rechazar) => {
+    let con = wisp.wisp_connections[base];
+    if (con?.connected) return resolver();
+    if (!con) {
+      con = new wisp.WispConnection(base);
+      wisp.wisp_connections[base] = con;
+      // Como hace libcurl con las que abre él: si se cierra, fuera del mapa (la siguiente petición abre otra, con token nuevo)
+      const quitar = () => { if (wisp.wisp_connections[base] === con) delete wisp.wisp_connections[base]; };
+      con.addEventListener("close", quitar);
+      con.addEventListener("error", quitar);
+    }
+    const t = setTimeout(() => rechazar(new Error("el relé no contesta")), 10_000);
+    con.addEventListener("open", () => { clearTimeout(t); resolver(); }, { once: true });
+    con.addEventListener("error", () => { clearTimeout(t); rechazar(new Error("el relé rechaza la conexión")); }, { once: true });
+    con.addEventListener("close", () => { clearTimeout(t); rechazar(new Error("el relé ha cerrado")); }, { once: true });
+  });
+}
+
 /** ¿El relé acepta esta app con este token? (abre y cierra un WebSocket: Wisp v1 manda CONTINUE al entrar) */
 function sondearRele(base) {
   return new Promise((resolver, rechazar) => {
@@ -398,31 +424,42 @@ function iniciarNavegador(frame, rele) {
   if (!/^[a-z0-9-]{1,40}$/.test(app) || !/^https:\/\/[^/]/.test(url)) return fallo("parametros");
   if (!enmarcado) return fallo("escritorio");
   cargando();
-  let cfg;
-  try { cfg = await (await fetch("/rele.json", { cache: "no-store" })).json(); } catch (e) { return fallo("otro", e?.message); }
+  // La configuración va dentro de marco.html (construir.mjs); /rele.json por si no
+  let cfg = self.__RELE;
+  if (!cfg) try { cfg = await (await fetch("/rele.json", { cache: "no-store" })).json(); } catch (e) { return fallo("otro", e?.message); }
   escuchar(cfg.escritorios || []);
   // Una app que necesita aislamiento (hilos de wasm: Google Earth) en un navegador que no lo da aquí: pestaña.
   // Chrome lo da con Document-Isolation-Policy; Safari carga Earth también sin él.
   if (aislada && !self.crossOriginIsolated && !esWebKit) return fallo("aislamiento");
   if (!("serviceWorker" in navigator)) return fallo("sw", "sin service worker");
+  // Todo lo que no necesita el token, a la vez que se pide: el service worker (ya registrado casi siempre) y libcurl.js
+  const swListo = sw();
+  swListo.catch(() => { /* se mira abajo */ });
   try { await pedirToken(); } catch (e) { return fallo("token", e?.message); }
   const base = `${cfg.rele}/wisp/${app}/`;
   ponerTokenEnWebSocket(base);
   window.__estado = "rele";
-  try { await sondearRele(base); } catch (e) { return fallo("rele", e?.message); }
   try {
     const transport = new LibcurlTransport.LibcurlClient({ wisp: base });
+    // El WebSocket del relé (el de libcurl: el mismo para todas las peticiones de esta pestaña) se abre ya, mientras
+    // el service worker termina: es a la vez la comprobación de que el relé acepta el token
+    const releListo = abrirRele(base);
+    const libcurlListo = transport.ready ? null : transport.init();
     const { Controller, config } = $scramjetController;
     config.injectPath = "/controller/controller.inject.js";
     config.wasmPath = "/scram/scramjet.wasm";
     config.scramjetPath = "/scram/scramjet.js";
-    window.__estado = "sw";
     let registro;
-    try { registro = await sw(); } catch (e) { return fallo("sw", e?.message); }
+    try { await releListo; } catch (e) { return fallo("rele", e?.message); }
+    window.__estado = "sw";
+    try { registro = await swListo; } catch (e) { return fallo("sw", e?.message); }
+    await libcurlListo;
     const controller = new Controller({ serviceworker: registro, transport });
     await controller.wait();
     window.__estado = "controlador";
     const frame = controller.createFrame(marco);
+    // Caché persistente de lo que llega por el relé y de lo ya reescrito (cache.js); antes que cualquier otro plugin
+    try { self.IcebergCache?.instalar(frame, { version: cfg.version || "" }); } catch (e) { console.warn("caché:", e); }
     window.__frame = frame;
     if (navegador) iniciarNavegador(frame, cfg.rele);
     if (!navegador) {
