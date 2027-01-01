@@ -2,19 +2,79 @@
 <!-- Marco de apps de Iceberg OS online. AGPL-3.0-only: código fuente en /fuente.html -->
 <html lang="es"><head><meta charset="utf-8"><title>App</title>
 <meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark light">
 <link rel="license" href="/LICENSE.txt">
+<script>
+// El tema del escritorio (?tema=claro|oscuro) antes de pintar nada: sin destello blanco con el tema oscuro
+try { var t = new URLSearchParams(location.search).get("tema"); if (t === "claro" || (t !== "oscuro" && matchMedia("(prefers-color-scheme: light)").matches)) document.documentElement.className = "claro"; } catch (e) { /* oscuro */ }
+</script>
 <style>
-html,body{margin:0;height:100%;background:#fff}
-#f{border:0;width:100%;height:100%;display:block}
+/* Colores y letra del escritorio (iceberg-online, assets/escritorio.css): oscuro por defecto; html.claro, el claro.
+   --f0…--f7: las facetas de la estrella en reposo (shared/estrella-luz.ts, colorFaceta(k, -2.2, claro)) */
+:root{--cuerpo:#1c1c1c;--tinta:#fff;--tinta-dim:#c7c7cc;--tinta-tenue:#98989d;--corazon:.35;color-scheme:dark;
+  --f0:#78c9f7;--f1:#70c5f6;--f2:#8ed2f8;--f3:#c0e7fb;--f4:#e9f9fe;--f5:#f1fcff;--f6:#d3f0fd;--f7:#a1daf9}
+html.claro{--cuerpo:#f3f3f5;--tinta:#1d1d1f;--tinta-dim:#55585f;--tinta-tenue:#686b72;--corazon:.26;color-scheme:light;
+  --f0:#146dbb;--f1:#1169b7;--f2:#1e7bc5;--f3:#349add;--f4:#46b4f1;--f5:#4ab9f4;--f6:#3ca6e6;--f7:#2687ce}
+html,body{margin:0;height:100%;background:var(--cuerpo)}
+#f{border:0;width:100%;height:100%;display:block;background:#fff}
 [hidden]{display:none!important}
-#aviso{position:fixed;background:#fff;inset:0;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;font:13px system-ui,sans-serif;color:#666;text-align:center;padding:20px}
-#aviso a{color:#999;font-size:11px}
+#aviso{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;
+  background:var(--cuerpo);color:var(--tinta);text-align:center;font:13px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;transition:opacity .22s cubic-bezier(.215,.61,.355,1)}
+#aviso.fuera{opacity:0;pointer-events:none}
+/* Cargando: el icono de la app, su nombre y debajo la estrella de Iceberg, que respira (sin icono: la estrella arriba) */
+#icono{width:64px;height:64px;display:block;border-radius:15px;object-fit:contain}
+#nombre{margin:14px 0 0;font-size:14px;font-weight:600;max-width:min(320px,90vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#nombre:empty{display:none}
+.estrella{width:16px;height:16px;margin-top:20px;display:block;overflow:visible}
+.estrella g.cuerpo{transform-origin:0 0;animation:respira 3.4s ease-in-out infinite}
+.estrella .corazon{opacity:var(--corazon);animation:brilla 3.4s ease-in-out infinite}
+.sin-icono .estrella{width:30px;height:30px;margin-top:0;order:-1}
+.sin-icono #nombre{font-weight:500;font-size:13px;color:var(--tinta-dim)}
+@keyframes respira{0%,100%{transform:scale(.84)}50%{transform:scale(1)}}
+@keyframes brilla{0%,100%{opacity:var(--corazon)}50%{opacity:.8}}
+#texto{margin:12px 0 0;min-height:1.45em;font-size:12px;color:var(--tinta-dim);opacity:0;transition:opacity .6s}
+#texto.visto{opacity:1}
+@media (prefers-reduced-motion:reduce){.estrella g.cuerpo{animation:none;transform:none}.estrella .corazon{animation:none}#aviso,#texto{transition:none}}
+/* No se ha podido: el icono apagado, qué pasa y, abajo, el enlace discreto a «Acerca de» y al código fuente */
+#fallo{display:none;flex-direction:column;align-items:center}
+#fallo svg{width:36px;height:36px;color:var(--tinta-tenue)}
+#fallo h1{margin:14px 0 0;font-size:15px;font-weight:600}
+#fallo p{margin:6px 0 0;max-width:340px;color:var(--tinta-dim)}
+.error #fallo{display:flex}
+.error .estrella,.error #texto,.error #nombre{display:none}
+.error #icono{opacity:.5;filter:grayscale(1)}
+.error:not(.sin-icono) #fallo svg{display:none}
+#legal{position:absolute;left:0;right:0;bottom:14px;margin:0;font-size:11px;color:var(--tinta-tenue)}
+#legal a{color:inherit;text-decoration:none}
+#legal a:hover,#legal a:focus-visible{color:var(--tinta-dim);text-decoration:underline}
 </style>
 <script src="/scram/scramjet.js"></script>
 <script src="/controller/controller.api.js"></script>
 <script src="/clients/libcurl-client.js"></script>
 </head><body>
-<div id="aviso"><span id="texto"></span><a href="/fuente.html" target="_blank" rel="noopener">Código fuente (AGPL)</a></div>
+<div id="aviso" class="sin-icono" role="status" aria-live="polite">
+  <img id="icono" alt="" draggable="false" hidden>
+  <p id="nombre"></p>
+  <!-- La estrella de Iceberg (EstrellaForma.vue de iceberg-online): la silueta de cuatro puntas, ocho facetas con la luz arriba a la izquierda y el corazón -->
+  <svg class="estrella" viewBox="-1 -1 2 2" aria-hidden="true">
+    <clipPath id="silueta"><path d="M.94 0L.89 0L.84 .01L.76 .02L.68 .05L.59 .1L.49 .15L.39 .22L.3 .3L.22 .39L.15 .49L.1 .59L.05 .68L.02 .76L.01 .84L0 .89L0 .94L0 .89L-.01 .84L-.02 .76L-.05 .68L-.1 .59L-.15 .49L-.22 .39L-.3 .3L-.39 .22L-.49 .15L-.59 .1L-.68 .05L-.76 .02L-.84 .01L-.89 0L-.94 0L-.89 0L-.84 -.01L-.76 -.02L-.68 -.05L-.59 -.1L-.49 -.15L-.39 -.22L-.3 -.3L-.22 -.39L-.15 -.49L-.1 -.59L-.05 -.68L-.02 -.76L-.01 -.84L0 -.89L0 -.94L0 -.89L.01 -.84L.02 -.76L.05 -.68L.1 -.59L.15 -.49L.22 -.39L.3 -.3L.39 -.22L.49 -.15L.59 -.1L.68 -.05L.76 -.02L.84 -.01L.89 0Z"/></clipPath>
+    <radialGradient id="luz" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#faffff"/><stop offset=".2" stop-color="#faffff" stop-opacity=".7"/><stop offset=".4" stop-color="#faffff" stop-opacity=".24"/><stop offset=".6" stop-color="#faffff" stop-opacity=".04"/><stop offset="1" stop-color="#faffff" stop-opacity="0"/></radialGradient>
+    <g class="cuerpo" clip-path="url(#silueta)">
+      <path style="fill:var(--f0)" d="M0 0L1.5 0L1.06 1.06Z"/><path style="fill:var(--f1)" d="M0 0L1.06 1.06L0 1.5Z"/>
+      <path style="fill:var(--f2)" d="M0 0L0 1.5L-1.06 1.06Z"/><path style="fill:var(--f3)" d="M0 0L-1.06 1.06L-1.5 0Z"/>
+      <path style="fill:var(--f4)" d="M0 0L-1.5 0L-1.06 -1.06Z"/><path style="fill:var(--f5)" d="M0 0L-1.06 -1.06L0 -1.5Z"/>
+      <path style="fill:var(--f6)" d="M0 0L0 -1.5L1.06 -1.06Z"/><path style="fill:var(--f7)" d="M0 0L1.06 -1.06L1.5 0Z"/>
+      <circle class="corazon" r="1" fill="url(#luz)"/>
+    </g>
+  </svg>
+  <p id="texto"></p>
+  <div id="fallo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.4v.1"/></svg>
+    <h1 id="fallo-titulo"></h1><p id="fallo-texto"></p>
+  </div>
+  <p id="legal" hidden><a id="acerca" href="/fuente.html" target="_blank" rel="noopener"></a> · <a id="fuente" href="/fuente.html#codigo" target="_blank" rel="noopener"></a></p>
+</div>
 <iframe id="f" hidden></iframe>
 <script src="/marco.js"></script>
 </body></html>
