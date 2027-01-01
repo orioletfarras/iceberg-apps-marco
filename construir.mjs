@@ -75,6 +75,14 @@ for (const [destino, origen] of Object.entries(terceros)) {
   await mkdir(join(dist, destino, ".."), { recursive: true });
   await cp(nm(origen), join(dist, destino));
 }
+// Filtrado cosmético (cosmetico/): /inyectar.js = controller.inject.js + cosmetico/pagina.js con sus reglas (lo que
+// Scramjet inyecta en cada documento, config.injectPath) y /cosmetico.js, el lado del marco
+const reglas = JSON.parse(await readFile(join(aqui, "cosmetico/reglas.json"), "utf8"));
+for (const k of ["generado", "fuentes"]) delete reglas[k];
+const pagina = (await readFile(join(aqui, "cosmetico/pagina.js"), "utf8")).replace('/*REGLAS*/"{}"', () => JSON.stringify(JSON.stringify(reglas)));
+await writeFile(join(dist, "inyectar.js"), `${await readFile(nm(terceros["controller/controller.inject.js"]), "utf8")}\n;${pagina}`);
+await cp(join(aqui, "cosmetico/marco.js"), join(dist, "cosmetico.js"));
+await cp(join(aqui, "AVISOS.md"), join(dist, "AVISOS.txt"));
 await cp(join(aqui, "LICENSE"), join(dist, "LICENSE.txt"));
 // version: huella de Scramjet, el controlador (ya parcheados) y cache.js. La caché de lo reescrito (cache.js) la usa
 // en su clave: con otro Scramjet u otros parches, lo reescrito antes no se reutiliza.

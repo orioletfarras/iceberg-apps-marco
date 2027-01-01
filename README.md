@@ -16,6 +16,7 @@ src/cache.js                   caché persistente (IndexedDB) de lo que llega po
 src/sw.js                      service worker: Scramjet + cabeceras de aislamiento en lo que sirve
 src/fuente.html, index.html    «Acerca de» y código fuente (AGPL §13; ?idioma=&tema=) y portada
 parches/                       parches a Scramjet, al controlador y a libcurl-transport (parches/README.md), en postinstall
+cosmetico/                     filtrado cosmético: oculta los huecos de la publicidad bloqueada (cosmetico/README.md)
 construir.mjs                  → dist/ (estáticos + rele.json, también dentro de marco.html, + vercel.json con las cabeceras)
 ```
 
