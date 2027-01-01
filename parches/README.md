@@ -1,8 +1,8 @@
-# Parches a Scramjet
+# Parches a Scramjet y a libcurl-transport
 
-Scramjet (`@mercuryworkshop/scramjet`) es AGPL-3.0-only. Nuestra copia modificada se publica: cada
-cambio queda aquí, como script idempotente que se aplica sobre el paquete de npm tras `npm install`
-(`parches/aplicar.mjs`, que lanza `postinstall` en `marco/` y en `proto/`).
+Scramjet (`@mercuryworkshop/scramjet`) es AGPL-3.0-only y libcurl.js (dentro de `libcurl-transport`) LGPL-3.0-or-later.
+Nuestras copias modificadas se publican: cada cambio queda aquí, como script idempotente que se aplica sobre el
+paquete de npm tras `npm install` (`parches/aplicar.mjs`, que lanza `postinstall` en `marco/` y en `proto/`).
 
 ## scramjet-import-trustedtypes.mjs (Scramjet 2.1.0)
 
@@ -49,6 +49,36 @@ cambio queda aquí, como script idempotente que se aplica sobre el paquete de np
   `getItem(nombre)` → null). Además `clear()` recorría índices (`for…in`) y no borraba nada.
 - Arreglo: `key(i)` devuelve el nombre sin el prefijo `<host>@` (o null), `clear()` con `for…of`, y el
   filtro usa el prefijo completo `<host>@`. Proponer aguas arriba.
+
+## libcurl-304.mjs (libcurl-transport 2.0.6, libcurl.js 0.7.5 dentro) — todos los navegadores
+
+- Síntoma: algunas páginas no acababan nunca de cargar (RTVE o una segunda búsqueda en DuckDuckGo se quedaban
+  «cargando» 60 s): peticiones sin respuesta ni error. Pasaba con cualquier petición condicional (If-None-Match /
+  If-Modified-Since) que el servidor contestaba con 304 Not Modified: la de una web y, sobre todo, las que hace la
+  caché del marco al revalidar (`src/cache.js`).
+- Causa: libcurl.js construye `new Response(cuerpo, {status})` con un stream de cuerpo para todas las respuestas
+  menos 204 y 205; con 304 (otro estado sin cuerpo) el constructor lanza un TypeError dentro de su callback y la
+  promesa de `fetch` no se resuelve nunca.
+- Arreglo: 304 con cuerpo `null`, como 204 y 205.
+- Ficheros: `@mercuryworkshop/libcurl-transport/dist/index.js` e `index.mjs` (llevan libcurl.js dentro). LGPL-3.0:
+  la copia modificada se publica con este parche. Proponer aguas arriba (ading2210/libcurl.js).
+
+## libcurl-transport-wisp.mjs (libcurl-transport 2.0.6) — todos los navegadores
+
+- Qué: `LibcurlClient.libcurl` devuelve el objeto `libcurl` del paquete (antes no se exportaba). No cambia nada más.
+- Para qué: el marco abre YA la conexión Wisp de libcurl.js (`libcurl.wisp.WispConnection`, la misma que usarán todas
+  las peticiones) mientras termina el service worker, y esa conexión es la comprobación de que el relé acepta el
+  token. Antes abría un WebSocket aparte solo para comprobarlo y libcurl abría otro con la primera petición: dos veces
+  TCP + TLS + Upgrade (~3 idas y vueltas a Núremberg) antes de pedir la web. Sin el parche, `marco.js` vuelve a lo de
+  antes (`sondearRele`).
+- Ficheros: los mismos dos.
+
+## Scramjet: la caché no es un parche
+
+La caché persistente (`src/cache.js`) usa la API de plugins de Scramjet (`frame.hooks.fetch`: `intercept`, `request`,
+`preresponse`, `response`) y no toca su código. Se descartó apagar `sourcemaps` solo para Earth con `siteFlags`: el
+reescritor decide por la URL de cada script y el cliente por la de la página, y un script de otro dominio en la página
+de Earth acaba llamando a `$scramjet$pushsourcemap` sin que exista (Earth no arranca). Haría falta cambiarlo en Scramjet.
 
 ## Safari: lo que se ha comprobado (31-12-2026)
 

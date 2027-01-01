@@ -3,7 +3,8 @@
 //   PRUEBAS=1 node construir.mjs      → además http://localhost:3000 (la maqueta de iceberg-online en local)
 //   RELE=wss://…                      → otro relé (por defecto el de Hetzner)
 // Los ficheros de terceros salen de node_modules YA PARCHEADOS (postinstall: parches/aplicar.mjs).
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 const aqui = import.meta.dirname;
@@ -61,7 +62,7 @@ const vercel = {
       missing: [{ type: "header", key: "user-agent", value: ".*(Chrome|Chromium|Edg)/.*" }],
       headers: [{ key: "Cross-Origin-Embedder-Policy", value: "require-corp" }],
     },
-    { source: "/(marco\\.html|marco\\.js|sw\\.js|rele\\.json)", headers: [{ key: "Cache-Control", value: "no-cache" }] },
+    { source: "/(marco\\.html|marco\\.js|cache\\.js|sw\\.js|rele\\.json)", headers: [{ key: "Cache-Control", value: "no-cache" }] },
     { source: "/(scram|controller|clients)/(.*)", headers: [{ key: "Cache-Control", value: "public, max-age=3600" }] },
   ],
 };
@@ -69,7 +70,7 @@ const vercel = {
 // Vaciar dist/ sin tocar .vercel (el enlace con el proyecto de Vercel)
 await mkdir(dist, { recursive: true });
 for (const f of await readdir(dist)) if (f !== ".vercel") await rm(join(dist, f), { recursive: true, force: true });
-for (const f of ["marco.html", "marco.js", "sw.js", "fuente.html", "index.html"]) await cp(join(aqui, "src", f), join(dist, f));
+for (const f of ["marco.html", "marco.js", "cache.js", "sw.js", "fuente.html", "index.html"]) await cp(join(aqui, "src", f), join(dist, f));
 for (const [destino, origen] of Object.entries(terceros)) {
   await mkdir(join(dist, destino, ".."), { recursive: true });
   await cp(nm(origen), join(dist, destino));
@@ -83,6 +84,16 @@ await writeFile(join(dist, "inyectar.js"), `${await readFile(nm(terceros["contro
 await cp(join(aqui, "cosmetico/marco.js"), join(dist, "cosmetico.js"));
 await cp(join(aqui, "AVISOS.md"), join(dist, "AVISOS.txt"));
 await cp(join(aqui, "LICENSE"), join(dist, "LICENSE.txt"));
-await writeFile(join(dist, "rele.json"), JSON.stringify({ rele: RELE, escritorios }, null, 2) + "\n");
+// version: huella de Scramjet, el controlador (ya parcheados) y cache.js. La caché de lo reescrito (cache.js) la usa
+// en su clave: con otro Scramjet u otros parches, lo reescrito antes no se reutiliza.
+const huella = createHash("sha256");
+for (const f of ["scram/scramjet.js", "scram/scramjet.wasm", "controller/controller.api.js", "controller/controller.inject.js", "cache.js"]) huella.update(await readFile(join(dist, f)));
+const version = huella.digest("hex").slice(0, 12);
+const rele = { rele: RELE, escritorios, version };
+await writeFile(join(dist, "rele.json"), JSON.stringify(rele, null, 2) + "\n");
+// Y dentro de marco.html (una petición menos al abrir cada ventana o pestaña)
+const html = await readFile(join(dist, "marco.html"), "utf8");
+if (!html.includes("<!--RELE-->")) throw new Error("marco.html sin <!--RELE-->");
+await writeFile(join(dist, "marco.html"), html.replace("<!--RELE-->", `<script>self.__RELE = ${JSON.stringify(rele)};</script>`));
 await writeFile(join(dist, "vercel.json"), JSON.stringify(vercel, null, 2) + "\n");
 console.log(`dist/ listo (relé ${RELE}${PRUEBAS ? ", PRUEBAS: también " + LOCAL : ""})`);
