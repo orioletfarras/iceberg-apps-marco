@@ -6,13 +6,14 @@ construye; nada del escritorio ni del relé.
 
 El escritorio de Iceberg OS online (`iceberg-online`) abre en una ventana, con un iframe a
 `https://iceberg-apps.vercel.app/marco.html?app=<id>&url=<url>[&aislada=1]`, las webs del catálogo que no se dejan
-enmarcar. El marco registra un service worker (Scramjet 2.1.0 + `scramjet-controller`) que reescribe la web y la trae
+enmarcar. El escritorio añade su aspecto para la pantalla de carga: `tema=claro|oscuro`, `idioma=es|ca|en` y, en las apps,
+`nombre=<nombre de la app>` e `icono=<https://…>` (se enseña si llega; si no, queda la estrella de Iceberg). El marco registra un service worker (Scramjet 2.1.0 + `scramjet-controller`) que reescribe la web y la trae
 con libcurl.js (TLS dentro del navegador) por el relé Wisp `wss://…/wisp/<app>/<token>/`.
 
 ```
 src/marco.html, src/marco.js   el marco (protocolo con el escritorio: cabecera de marco.js)
 src/sw.js                      service worker: Scramjet + cabeceras de aislamiento en lo que sirve
-src/fuente.html, index.html    enlace al código fuente (AGPL §13) y portada
+src/fuente.html, index.html    «Acerca de» y código fuente (AGPL §13; ?idioma=&tema=) y portada
 parches/                       parches a Scramjet y al controlador (parches/README.md), aplicados en postinstall
 construir.mjs                  → dist/ (estáticos + rele.json + vercel.json con las cabeceras)
 ```
@@ -75,6 +76,35 @@ JS de la página y del propio marco (mensaje y «dominio · fichero»), peticion
 contenido de la página. El escritorio decide qué guarda y qué envía (iceberg-online, `docs/diagnostico-proxy.md`).
 
 Mensajes: cabecera de `src/marco.js`.
+
+## Pantalla de carga y de error
+
+Mientras abre, el marco enseña lo mismo que el escritorio: su fondo y su letra (tema claro u oscuro, aplicado antes de
+pintar para que no haya destello), el icono y el nombre de la app y, debajo, la estrella de Iceberg respirando (con
+«reducir movimiento», quieta). Si tarda más de 4 s, un texto discreto («Tarda un poco más de lo habitual…»). Cuando la web
+ha cargado, la pantalla se funde encima de ella (0,22 s) en lugar de desaparecer de golpe. Si no se puede, un mensaje
+limpio («No se ha podido abrir <app> aquí · Se abrirá en una pestaña del navegador») y, abajo, el enlace pequeño a
+«Acerca de» y al código fuente. Textos en español, catalán e inglés (el idioma del escritorio). Nada técnico en pantalla:
+el motivo va al escritorio (`error`, `diag`).
+
+## Código fuente (AGPL §13)
+
+La AGPL §13 pide ofrecer el código fuente, de forma visible, a quien use el programa modificado por la red. Aquí quien lo
+usa es quien tiene abierta una ventana del escritorio que va por el marco, y se le ofrece sin ensuciar la pantalla de
+carga (que solo dura unos segundos y antes llevaba el enlace):
+
+- **En la ventana, siempre a mano:** en el escritorio (iceberg-online), las ventanas que van por el marco llevan en la
+  cabecera el botón «⋯» (y el mismo menú con el botón derecho sobre el título) con «Acerca de esta ventana» y «Código
+  fuente (AGPL)»; el Navegador por el relé los tiene en su menú «⋯» de la barra de direcciones.
+- **`/fuente.html` («Acerca de»):** qué es esta ventana, la licencia (`/LICENSE.txt`), el repositorio público con el
+  código completo, los parches y cómo se construye (`orioletfarras/iceberg-apps-marco`), los componentes de terceros y
+  un correo por si no se puede acceder. En español, catalán e inglés, con el tema del escritorio.
+- **En la página de error del marco** (y si alguien abre el marco suelto, sin escritorio): enlace pequeño «Acerca de ·
+  Código fuente (AGPL)».
+- Además, `<link rel="license">` en las páginas y la cabecera de licencia en cada fichero fuente.
+
+Es la misma forma en que las aplicaciones de escritorio cumplen: una entrada «Acerca de» en el menú, visible para quien
+la use, sin que el aviso tape el trabajo. Si se cambia el escritorio, hay que mantener al menos una entrada visible.
 
 ## Publicarlo (propuesta; aún no hecho)
 
