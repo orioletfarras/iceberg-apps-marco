@@ -229,6 +229,24 @@ function sondearRele(base) {
   });
 }
 
+/**
+ * Tiempo máximo hasta que llegan las cabeceras de cada petición por libcurl.js: si la web (o libcurl, como pasaba con
+ * las 304 antes del parche libcurl-304) no contesta, la petición se cancela y falla (el documento enseña «No se ha
+ * podido abrir») en vez de quedarse pendiente para siempre. Scramjet no pasa señal de cancelación al transporte; aquí se
+ * pone una. Una vez con cabeceras no hay límite (vídeo, descargas, streams).
+ */
+const ESPERA_CABECERAS = 60_000;
+function conTiempoMaximo(transport) {
+  const pedir = transport.request.bind(transport);
+  transport.request = (remote, method, body, headers, signal) => {
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), ESPERA_CABECERAS);
+    if (signal) signal.aborted ? ac.abort() : signal.addEventListener("abort", () => ac.abort(), { once: true });
+    return pedir(remote, method, body, headers, ac.signal).finally(() => clearTimeout(t));
+  };
+  return transport;
+}
+
 async function sw() {
   const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
   await navigator.serviceWorker.ready;
@@ -341,11 +359,15 @@ function iniciarNavegador(frame, rele) {
   function informar() {
     let u = null, titulo = "";
     try {
+      // La página con la que sw.js sigue una redirección en Safari no es una navegación: se informa de donde acabe
+      if (marco.contentDocument?.documentElement?.hasAttribute("data-iceberg-redireccion")) return;
       u = real(marco.contentWindow.location.href);
       titulo = marco.contentDocument?.title || "";
     } catch { /* aún no */ }
     if (!u) return;
-    const b = bloqueos.get(u) ?? null;
+    // Solo si lo que se ve es la página de bloqueo: una URL que falló una vez y luego carga ya no está «bloqueada»
+    let b = null;
+    try { if (marco.contentDocument?.querySelector("main[data-iceberg-bloqueo]")) b = bloqueos.get(u) ?? null; } catch { /* nada */ }
     const clave = `${u}\n${titulo}\n${b}`;
     if (clave === ultimo) return;
     const nuevaUrl = !ultimo.startsWith(`${u}\n`);
@@ -440,7 +462,7 @@ function iniciarNavegador(frame, rele) {
   ponerTokenEnWebSocket(base);
   window.__estado = "rele";
   try {
-    const transport = new LibcurlTransport.LibcurlClient({ wisp: base });
+    const transport = conTiempoMaximo(new LibcurlTransport.LibcurlClient({ wisp: base }));
     // El WebSocket del relé (el de libcurl: el mismo para todas las peticiones de esta pestaña) se abre ya, mientras
     // el service worker termina: es a la vez la comprobación de que el relé acepta el token
     const releListo = abrirRele(base);
