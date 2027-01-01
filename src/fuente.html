@@ -1,18 +1,86 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><title>Código fuente · marco de apps de Iceberg OS online</title>
+<!-- «Acerca de» del marco de apps de Iceberg OS online y su código fuente (AGPL-3.0-only, §13). ?idioma=es|ca|en&tema=claro|oscuro -->
+<html lang="es" data-idioma="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Acerca de · Iceberg OS online</title>
 <meta name="robots" content="noindex">
-<style>body{font:15px/1.55 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#222}code{background:#f3f3f3;padding:1px 4px;border-radius:4px}</style>
-</head><body>
-<h1>Código fuente</h1>
-<p>Este marco abre webs educativas dentro del escritorio de Iceberg OS online a través de un proxy en el navegador.
-Usa software libre bajo la <a href="/LICENSE.txt">GNU Affero General Public License v3</a> (AGPL-3.0-only), y el propio
-marco se distribuye bajo la misma licencia:</p>
+<meta name="color-scheme" content="dark light">
+<link rel="license" href="/LICENSE.txt">
+<script>
+try {
+  var q = new URLSearchParams(location.search), h = document.documentElement, t = q.get("tema");
+  var i = [q.get("idioma")].concat(navigator.languages || []).map(function (l) { return String(l || "").slice(0, 2).toLowerCase(); })
+    .filter(function (l) { return l === "es" || l === "ca" || l === "en"; })[0] || "es";
+  h.lang = i; h.setAttribute("data-idioma", i);
+  if (t === "claro" || (t !== "oscuro" && matchMedia("(prefers-color-scheme: light)").matches)) h.className = "claro";
+  document.title = { es: "Acerca de · Iceberg OS online", ca: "Quant a · Iceberg OS online", en: "About · Iceberg OS online" }[i];
+} catch (e) { /* español, oscuro */ }
+</script>
+<style>
+:root{--cuerpo:#1c1c1c;--tarjeta:#252528;--tinta:#fff;--tinta-dim:#c7c7cc;--tinta-tenue:#98989d;--linea:rgba(255,255,255,.12);--acento-texto:#4da3ff;--codigo:rgba(255,255,255,.08);color-scheme:dark}
+html.claro{--cuerpo:#f3f3f5;--tarjeta:#fff;--tinta:#1d1d1f;--tinta-dim:#55585f;--tinta-tenue:#686b72;--linea:rgba(0,0,0,.09);--acento-texto:#0066d6;--codigo:rgba(0,0,0,.05);color-scheme:light}
+html,body{margin:0;background:var(--cuerpo);color:var(--tinta)}
+body{font:14px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;padding:48px 20px}
+main{max-width:640px;margin:0 auto;background:var(--tarjeta);border:1px solid var(--linea);border-radius:16px;padding:32px 36px}
+[data-i]{display:none}
+html[data-idioma=es] [data-i=es],html[data-idioma=ca] [data-i=ca],html[data-idioma=en] [data-i=en]{display:block}
+h1{font-size:20px;font-weight:650;margin:0 0 12px;display:flex;align-items:center;gap:10px}
+h2{font-size:15px;font-weight:650;margin:28px 0 8px;padding-top:22px;border-top:1px solid var(--linea)}
+p,li{color:var(--tinta-dim)}p{margin:0 0 10px}ul{margin:0 0 10px;padding-left:20px}
+a{color:var(--acento-texto);text-decoration:none}a:hover{text-decoration:underline}
+code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--codigo);padding:1px 5px;border-radius:5px}
+.pie{margin-top:22px;font-size:12px;color:var(--tinta-tenue)}
+svg{width:22px;height:22px;flex:none}
+</style>
+</head><body><main>
+<svg viewBox="-1 -1 2 2" aria-hidden="true" style="display:block;margin-bottom:14px"><path fill="#4da3ff" d="M.94 0L.84 .01L.68 .05L.49 .15L.3 .3L.15 .49L.05 .68L.01 .84L0 .94L-.01 .84L-.05 .68L-.15 .49L-.3 .3L-.49 .15L-.68 .05L-.84 .01L-.94 0L-.84 -.01L-.68 -.05L-.49 -.15L-.3 -.3L-.15 -.49L-.05 -.68L-.01 -.84L0 -.94L.01 -.84L.05 -.68L.15 -.49L.3 -.3L.49 -.15L.68 -.05L.84 -.01Z"/></svg>
+
+<div data-i="es">
+  <h1>Acerca de esta ventana</h1>
+  <p>Algunas webs no se dejan mostrar dentro de otra página. Para que se abran en su ventana del escritorio de Iceberg OS online,
+  esta ventana las trae a través de un proxy que funciona en tu propio navegador: la web se prepara aquí mismo y la conexión
+  pasa, cifrada de principio a fin con la web, por un servidor de retransmisión de Iceberg OS.</p>
+  <p>En el Navegador, lo que se puede abrir lo decide el filtro de tu centro.</p>
+  <h2 id="codigo">Código fuente</h2>
+  <p>Este marco es software libre bajo la <a href="/LICENSE.txt">GNU Affero General Public License v3</a> (AGPL-3.0-only).
+  Puedes obtener, estudiar, modificar y compartir su código fuente completo, los parches y cómo se construye:</p>
+  <p><a href="https://github.com/orioletfarras/iceberg-apps-marco">github.com/orioletfarras/iceberg-apps-marco</a></p>
+  <p>Usa estos componentes de software libre:</p>
+</div>
+<div data-i="ca">
+  <h1>Quant a aquesta finestra</h1>
+  <p>Algunes webs no es deixen mostrar dins d’una altra pàgina. Perquè s’obrin a la seva finestra de l’escriptori d’Iceberg OS online,
+  aquesta finestra les porta a través d’un servidor intermediari que funciona al teu propi navegador: la web es prepara aquí mateix i la
+  connexió passa, xifrada de punta a punta amb la web, per un servidor de retransmissió d’Iceberg OS.</p>
+  <p>Al Navegador, què es pot obrir ho decideix el filtre del teu centre.</p>
+  <h2 id="codi">Codi font</h2>
+  <p>Aquest marc és programari lliure sota la <a href="/LICENSE.txt">GNU Affero General Public License v3</a> (AGPL-3.0-only).
+  Pots obtenir, estudiar, modificar i compartir-ne el codi font complet, els pedaços i com es construeix:</p>
+  <p><a href="https://github.com/orioletfarras/iceberg-apps-marco">github.com/orioletfarras/iceberg-apps-marco</a></p>
+  <p>Fa servir aquests components de programari lliure:</p>
+</div>
+<div data-i="en">
+  <h1>About this window</h1>
+  <p>Some websites can’t be shown inside another page. So that they open in their own window on the Iceberg OS online desktop,
+  this window brings them through a proxy that runs in your own browser: the site is prepared right here and the connection goes,
+  encrypted end to end with the site, through an Iceberg OS relay server.</p>
+  <p>In the Browser, what can be opened is decided by your school’s filter.</p>
+  <h2 id="source">Source code</h2>
+  <p>This frame is free software under the <a href="/LICENSE.txt">GNU Affero General Public License v3</a> (AGPL-3.0-only).
+  You can get, study, change and share its complete source code, the patches and how it is built:</p>
+  <p><a href="https://github.com/orioletfarras/iceberg-apps-marco">github.com/orioletfarras/iceberg-apps-marco</a></p>
+  <p>It uses these free software components:</p>
+</div>
 <ul>
-  <li><a href="https://github.com/MercuryWorkshop/scramjet">Scramjet</a> 2.1.0 (<code>@mercuryworkshop/scramjet</code>), con parches propios</li>
-  <li><code>@mercuryworkshop/scramjet-controller</code> 0.1.0, con parches propios</li>
-  <li><a href="https://github.com/MercuryWorkshop/libcurl-transport">libcurl-transport</a> 2.0.6 y <a href="https://github.com/ading2210/libcurl.js">libcurl.js</a> 0.7.5 (LGPL-3.0-or-later)</li>
+  <li><a href="https://github.com/MercuryWorkshop/scramjet">Scramjet</a> 2.1.0 (<code>@mercuryworkshop/scramjet</code>) +</li>
+  <li><code>@mercuryworkshop/scramjet-controller</code> 0.1.0 +</li>
+  <li><a href="https://github.com/MercuryWorkshop/libcurl-transport">libcurl-transport</a> 2.0.6 · <a href="https://github.com/ading2210/libcurl.js">libcurl.js</a> 0.7.5 (LGPL-3.0-or-later)</li>
 </ul>
-<p>El código de este marco (marco.html, marco.js, sw.js), los parches y cómo se construye:
-<a href="https://github.com/orioletfarras/iceberg-apps-marco">github.com/orioletfarras/iceberg-apps-marco</a>.
-Si necesitas una copia y no puedes acceder, escribe a <a href="mailto:oriol@penwin.org">oriol@penwin.org</a>.</p>
+<p class="pie" data-i="es">+ con parches propios, incluidos en el repositorio. Si no puedes acceder, escribe a <a href="mailto:oriol@penwin.org">oriol@penwin.org</a> y te enviamos una copia.</p>
+<p class="pie" data-i="ca">+ amb pedaços propis, inclosos al repositori. Si no hi pots accedir, escriu a <a href="mailto:oriol@penwin.org">oriol@penwin.org</a> i te n’enviarem una còpia.</p>
+<p class="pie" data-i="en">+ with our own patches, included in the repository. If you can’t access it, write to <a href="mailto:oriol@penwin.org">oriol@penwin.org</a> and we’ll send you a copy.</p>
+</main>
+<script>
+// #codigo en cualquier idioma: que baje a la sección del código fuente del idioma que se ve
+try { if (location.hash === "#codigo") { var d = document.querySelector("[data-i=" + document.documentElement.getAttribute("data-idioma") + "] h2"); d && d.scrollIntoView(); } } catch (e) { /* nada */ }
+</script>
 </body></html>
