@@ -73,6 +73,33 @@ paquete de npm tras `npm install` (`parches/aplicar.mjs`, que lanza `postinstall
   antes (`sondearRele`).
 - Ficheros: los mismos dos.
 
+## scramjet-modulos-io.mjs (Scramjet 2.1.0) — todos los navegadores
+
+- Síntoma: sport.es (y elperiodico.com, todo Prensa Ibérica: Nuxt) se veía un momento y se quedaba en blanco o con
+  «Página no encontrada»; la pestaña sí tenía el título. En Chrome y en Safari.
+- Causa: al reescribir una URL, Scramjet añade `$io=<origen de quien la reescribe>`. Con módulos ES eso da URLs
+  distintas para el MISMO módulo según quién lo importe (la página o un chunk de su CDN), y el navegador lo evalúa dos
+  veces (un módulo = una URL). Nuxt falla con «[nuxt] error caught during app initialization: Context conflict» y pinta
+  su página de error encima de la portada que venía del servidor. Un navegador no hace eso: el Origin de un import es el
+  del documento, no el del script que importa (Scramjet ya quita `$rfp` de los módulos por lo mismo).
+- Arreglo: sin `$io` en las URLs de módulos, en los dos sitios donde se pone: `rewriteUrl` (JS) y la salida del
+  reescritor wasm, que escribe él mismo `?%24module=module&%24io=<origen>` en los import/export estáticos (se quita de
+  la cadena y se ponen los mismos espacios tras la comilla: la longitud no cambia y el mapa de la reescritura, que usa
+  `Function.prototype.toString`, sigue cuadrando).
+- Ficheros: los 4 de `dist/` de Scramjet. La caché de lo reescrito se invalida sola (su firma lleva la huella de
+  Scramjet parcheado, `construir.mjs`). Proponer aguas arriba.
+
+## Versión nueva del marco en Safari: no es un parche (`src/sw.js`, `src/marco.js`)
+
+- Síntoma: tras publicar un marco nuevo, Safari seguía con el service worker viejo hasta cerrar Safari (Cmd+Q).
+- Causa: Safari deja el SW nuevo «en espera» mientras haya marcos abiertos con el viejo, aunque pida `skipWaiting()`; y
+  si cambia a mitad de sesión, la primera petición puede llegar al SW nuevo antes de que el controlador de Scramjet se
+  le presente (no la encamina: 404).
+- Arreglo: el SW atiende `{iceberg:"saltar-espera"}` (→ `skipWaiting()`); al empezar, si hay uno en espera, el marco se
+  lo pide y espera 2 s a que tome el control; con el marco ya abierto, si aparece una versión nueva, la siguiente orden
+  del escritorio («ir», «recargar») recarga SOLO ese marco directamente en la dirección de destino (la página no se
+  pierde; una vez por marco). Comprobado en Chrome y WebKit (Playwright) cambiando `dist/sw.js` con el marco abierto.
+
 ## Redirecciones en Safari: no es un parche (`src/sw.js`)
 
 - Síntoma: en el Navegador con Safari 17, escribir «sport.es» no abría nada (en Chrome sí). El relé registraba el

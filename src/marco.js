@@ -247,15 +247,53 @@ function conTiempoMaximo(transport) {
   return transport;
 }
 
+/**
+ * Versión nueva del marco (otro sw.js). Safari deja el service worker nuevo «en espera» mientras haya un marco abierto
+ * con el viejo (aunque el SW pida skipWaiting), y si cambia a mitad de sesión la primera petición puede llegar al nuevo
+ * antes de que el controlador de Scramjet se le presente (404). Así:
+ *   · al empezar, si hay uno en espera, se le pide que tome el control y se le esperan 2 s;
+ *   · con el marco ya abierto, si aparece uno nuevo (instalado o ya con el control), la siguiente orden del escritorio
+ *     («ir» o «recargar») recarga SOLO este marco directamente en la dirección de destino: no se pierde la página, la
+ *     web carga ya con el SW nuevo y el viejo deja de tener peticiones en curso. Una vez por marco.
+ */
+let versionNueva = false;
+const SALTAR = { iceberg: "saltar-espera" };
+function vigilarVersion(reg) {
+  const nueva = () => { versionNueva = true; reg.waiting?.postMessage(SALTAR); };
+  reg.addEventListener("updatefound", () => {
+    const w = reg.installing;
+    w?.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) nueva(); });
+  });
+  navigator.serviceWorker.addEventListener("controllerchange", nueva);
+}
+/** Recarga este marco en `destino` (https) con el resto de parámetros igual. false si no se puede. */
+function recargarEn(destino) {
+  if (!versionNueva || sessionStorage.getItem(`iceberg-version:${location.search}`) || !/^https:\/\/[^/]/.test(destino || "")) return false;
+  const p = new URLSearchParams(location.search);
+  p.set("url", destino);
+  try { sessionStorage.setItem(`iceberg-version:?${p}`, "1"); } catch { /* nada */ }
+  diag({ evento: "error-marco", mensaje: "versión nueva del marco: se recarga" });
+  location.replace(`${location.pathname}?${p}`);
+  return true;
+}
+
 async function sw() {
   const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
   await navigator.serviceWorker.ready;
+  if (reg.waiting) {
+    reg.waiting.postMessage(SALTAR);
+    await Promise.race([
+      new Promise((r) => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true })),
+      new Promise((r) => setTimeout(r, 2000)),
+    ]);
+  }
   if (!navigator.serviceWorker.controller) {
     await Promise.race([
       new Promise((r) => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true })),
       new Promise((r) => setTimeout(r, 3000)),
     ]);
   }
+  vigilarVersion(reg);   // después de las esperas: el primer control no es una «versión nueva»
   return navigator.serviceWorker.controller || reg.active;
 }
 
@@ -435,10 +473,10 @@ function iniciarNavegador(frame, rele) {
 
   ordenes = (m) => {
     desdeOrden = performance.now();
-    if (m.tipo === "ir" && typeof m.url === "string" && /^https?:\/\/[^/]/.test(m.url)) frame.go(m.url);
+    if (m.tipo === "ir" && typeof m.url === "string" && /^https?:\/\/[^/]/.test(m.url)) { if (!recargarEn(m.url)) frame.go(m.url); }
     else if (m.tipo === "atras") frame.back();
     else if (m.tipo === "adelante") frame.forward();
-    else if (m.tipo === "recargar") frame.reload();
+    else if (m.tipo === "recargar") { if (!recargarEn(real(marco.contentWindow?.location.href || "") || url)) frame.reload(); }
   };
 }
 
