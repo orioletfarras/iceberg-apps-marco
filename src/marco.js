@@ -539,13 +539,25 @@ function iniciarNavegador(frame, rele) {
         } catch { /* nada */ }
       });
     }
-    marco.addEventListener("load", () => {
+    const listo = () => {
       if (window.__estado === "listo") return;
       window.__estado = "listo";
+      clearInterval(mirarListo);
       quitarAviso();
       decir({ tipo: "listo" });
       diag({ evento: "listo", dominio: dominioDe(url), ms: ms() });
-    });
+    };
+    marco.addEventListener("load", listo);
+    // La web ya se ve en cuanto su documento está «interactive» y tiene algo: no hace falta esperar a «load», que en
+    // muchas webs llega 10–20 s después (o nunca) por anuncios, vídeos o peticiones que tardan; mientras, la pantalla
+    // de carga tapaba la página ya pintada y no se podía tocar (marca.com en Safari/WebKit: 15 s)
+    let mirarListo = setInterval(() => {
+      try {
+        const d = marco.contentDocument;
+        if (d && d.readyState !== "loading" && marco.contentWindow.location.pathname.startsWith(new URL(frame.prefix, location.href).pathname)
+          && !d.documentElement.hasAttribute("data-iceberg-redireccion") && d.body?.children.length) listo();
+      } catch { /* aún no */ }
+    }, 300);
     marco.hidden = false;
     frame.go(url);
     window.__estado = "navegando";
