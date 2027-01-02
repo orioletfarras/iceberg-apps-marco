@@ -15,6 +15,8 @@
 importScripts("/controller/controller.sw.js");
 addEventListener("install", () => self.skipWaiting());
 addEventListener("activate", (e) => e.waitUntil(clients.claim()));
+// Un marco que ve este SW «en espera» (Safari no lo activa mientras haya marcos con el viejo) le pide que tome el control
+addEventListener("message", (e) => { if (e.data?.iceberg === "saltar-espera") self.skipWaiting(); });
 const SIN_CUERPO = [101, 204, 205, 304];
 const WEBKIT = /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
 const COEP = WEBKIT ? "require-corp" : "credentialless";
